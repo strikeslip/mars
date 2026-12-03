@@ -1,6 +1,6 @@
 # ELYSIUM MARS DATA ONLY MUSIFICATION
 
-**https://seis.monster/mars/ <br><br>
+**https://sos.allshookup.org/instruments/mars.html<br><br>
 Three prototype musification instruments built from NASA InSight marsquake data, Elysium Planitia, Mars**
 
 | | |

@@ -1,637 +1,509 @@
-# ELYSIUM MARS [ONLY] MUSIFICATION
+# ELYSIUM MARS MUSIFICATION · Technical Overview
 
-**https://seis.monster/mars/ <br><br>
-Three prototype musification instruments built from NASA InSight marsquake data, Elysium Planitia, Mars**
+> An endless band played by two seismometers: three InSight marsquakes recorded in Elysium Planitia (2019) and the live Elysium blockchain (Kinetiq · Hyperliquid L2 · Chain ID 99901). One self-contained HTML file. Web Audio API + Canvas 2D. No libraries, no build step.
 
-| | |
-|---|---|
-| Project | ELYSIUM MARS (adapted to Martian seismic data) |
-| Lineage | Sounds of Seismic (SOS) → ELYSIUM MARS |
-| Author | SHOOK (@ALLSH00K · allshookup.org) |
-| Data | NASA InSight SEIS, network XB, station ELYSE, events `mqs2019drgb`, `mqs2019fddj`, `mqs2019fxyu` |
-| Runtime | One self-contained HTML file; Web Audio API only; no libraries; runs offline |
-| Document date | 3 November 2026 |
+**Live:** https://seis.monster/mars/ · **Author:** SHOOK ([@ALLSH00K](https://x.com/ALLSH00K)) · SE1STR0N1CA / seis.monster lineage · **License:** MIT
 
 ---
 
 ## Contents
 
-1. [Summary](#1-summary)
-2. [Mars context](#2-mars-context)
-   - 2.1 NASA InSight lander
-   - 2.2 Elysium volcanic province
-   - 2.3 Marsquakes, and the Viking-2 precedent
-3. [The source data](#3-the-source-data)
-4. [Instrument architecture](#4-instrument-architecture)
-5. [PERCEIVE: MiniSEED parser](#5-perceive--miniseed-parser)
-6. [REASON: signal conditioning and features](#6-reason--signal-conditioning-and-features)
-7. [PLAN: event-phase classifier](#7-plan--event-phase-classifier)
-8. [ACT: three-layer granular engine](#8-act--three-layer-granular-engine)
-9. [REFLECT: decision log](#9-reflect--decision-log)
-10. [Interface and visualization](#10-interface-and-visualization)
-11. [The three prototypes](#11-the-three-prototypes)
-12. [Verification and testing](#12-verification-and-testing)
-13. [Usage](#13-usage)
-14. [Limitations and caveats](#14-limitations-and-caveats)
-15. [References and data sources](#15-references-and-data-sources)
+1. [At a glance](#1-at-a-glance)
+2. [File anatomy](#2-file-anatomy)
+3. [Architecture](#3-architecture)
+4. [Data source 1 — InSight marsquakes](#4-data-source-1--insight-marsquakes)
+5. [Data source 2 — the Elysium chain](#5-data-source-2--the-elysium-chain)
+6. [Performers and the shared feature model](#6-performers-and-the-shared-feature-model)
+7. [Sound engine](#7-sound-engine)
+8. [Composition: clocks, harmony, sets](#8-composition-clocks-harmony-sets)
+9. [The band](#9-the-band)
+10. [Fusion engines A · B · C · D](#10-fusion-engines-a--b--c--d)
+11. [Visuals](#11-visuals)
+12. [User interface](#12-user-interface)
+13. [Internationalisation](#13-internationalisation)
+14. [Compatibility and audio start](#14-compatibility-and-audio-start)
+15. [Network, privacy and failure modes](#15-network-privacy-and-failure-modes)
+16. [Performance](#16-performance)
+17. [Public JavaScript API](#17-public-javascript-api)
+18. [Configuration reference](#18-configuration-reference)
+19. [Version history](#19-version-history)
+20. [Credits and data](#20-credits-and-data)
 
 ---
 
-## 1. Summary
+## 1. At a glance
 
-ELYSIUM MARS is a browser instrument. It turns real ground-motion recordings from Mars into electronica. It reads the raw MiniSEED files that NASA's InSight lander recorded in Elysium Planitia, decodes them in the browser, and analyzes the signal: envelope, RMS, derivative and zero crossings. Those features drive a three-layer granular synthesizer (Texture, Tone and Rhythm) on the Web Audio API.
-
-It adapts the ELYSIUM MARS architecture to offline planetary data. ELYSIUM MARS is an agent system that renders live terrestrial seismic feeds as electronica through its **SeisConduct** loop: Perceive → Reason → Plan → Act → Reflect. The Mars version swaps the live network feed for local files, and it handles the problems specific to InSight data:
-
-- **Steim2 compression.** The raw samples are compressed, not stored as 32-bit integers.
-- **A tilted sensor.** The three seismometer axes (U, V, W) are not orthogonal and do not point north, east and up.
-- **Low sample rates.** The data are 10–20 samples per second, so the usable band tops out at 5–10 Hz.
-- **Instrument glitches.** Spikes much larger than the marsquakes themselves.
-- **A strong day/night noise cycle.**
-
-We built three prototypes in sequence, one per marsquake event. Each new data set exposed something the previous version did not handle. The final build loads any InSight VBB event (or any three-component terrestrial set) and adapts to its sample rate and length.
-
-**Deliverables**
-
-| File | Purpose |
+| | |
 |---|---|
-| `v1-elysium-mars.html` | The instrument. Load any three BH* MiniSEED files by drag-and-drop or file picker. |
-| `v1-elysium-mars-bundled.html` | Same code with the current event (`mqs2019fxyu`) embedded as base64. Plays as soon as it opens. |
+| **Format** | Single HTML file (~1.29 MB), runs from any static host |
+| **Audio** | Web Audio API: granular wavetable synthesis from real data, convolution reverb, delays, Riley-style time-lag accumulator |
+| **Visuals** | Canvas 2D: MOLA terrain of Elysium Mons + chain "bedrock" helicorder; Pixel / ASCII / Hybrid modes |
+| **Data 1** | Nine bundled MiniSEED files: InSight SEIS VBB, three marsquakes × BHU/BHV/BHW |
+| **Data 2** | Live block headers from the public Elysium JSON-RPC (`rpc.elysium.kinetiq.xyz`) |
+| **Music** | G major · Gadd9 · 108 BPM · permanent G pedal · HOME every 140 bars · new set every 95 bars |
+| **Rule** | The data never chooses free pitch or timing. It chooses *touch*: how loud, how busy, which safe note, how bright |
+| **Languages** | English · 中文 · Русский · Français |
+| **Start** | Mars plays on the first press (bundled data); the chain joins at the next bar line once its tape is ready |
 
 ---
 
-## 2. Mars context
+## 2. File anatomy
 
-### 2.1 NASA InSight lander
+The HTML holds nine blocks, in load order:
 
-**InSight** stands for *Interior Exploration using Seismic Investigations, Geodesy and Heat Transport*. It was the first mission dedicated to the deep interior of another planet: its job was to measure the crust, mantle and core of Mars.
-
-| Item | Detail |
-|---|---|
-| Launch | 5 May 2018, Atlas V 401, Vandenberg SLC-3E, California |
-| Landing | 26 November 2018, 19:52:59 UTC, Elysium Planitia |
-| Landing site | ≈ 4.502° N, 135.623° E |
-| Builder / management | Lockheed Martin Space / NASA JPL |
-| Principal investigator | W. Bruce Banerdt |
-| Primary mission | ~709 sols planned; operated **1,440 sols** (4 years, 19 days) |
-| End of mission | Last contact 15 Dec 2022; declared over 21 Dec 2022 after dust cut its solar power |
-| Cost | ~US$830 million total |
-
-**Instruments**
-
-- **SEIS** (Seismic Experiment for Interior Structure). The seismometer used in this project, provided by the French space agency CNES with IPGP, ETH Zurich, MPS, Imperial College, ISAE and JPL. It had two sensor sets:
-  - **VBB** (Very Broad Band): a 3-axis sensor, and the source of the BHU/BHV/BHW channels used here.
-  - **SP** (Short Period): a separate 3-axis sensor.
-
-  The lander's arm placed SEIS directly on the ground, and a dome-shaped **Wind and Thermal Shield** covered it.
-- **HP³** (Heat Flow and Physical Properties Package, DLR). A self-hammering heat probe meant to reach ~5 m. It stalled at ~0.35 m and was declared failed in January 2021.
-- **RISE** (Rotation and Interior Structure Experiment). Radio tracking of Mars's rotation and wobble, used to infer core properties.
-- **Weather and environment sensors:** TWINS wind and temperature sensors (Spanish Astrobiology Center), a magnetometer (UCLA), a pressure sensor (JPL) and a laser retroreflector (ASI).
-- **Instrument Deployment Arm:** the 1.8 m arm that placed SEIS and HP³ on the ground.
-
-**Key science results**
-
-- **Seismicity:** about 1,300 marsquakes recorded over the mission. The largest, **S1222a** on 4 May 2022, was about magnitude 5, and its waves reverberated for roughly six hours.
-- **Core:** liquid, with a radius of about **1,810–1,860 km**. That is larger than many pre-mission models predicted, which means a less dense core containing light elements.
-- **Crust:** thinner than expected and layered, with two or three sub-layers under the lander.
-- **Water (2024):** a PNAS study led by Vashan Wright (Scripps) modeled InSight's seismic wave speeds. It found that fractured igneous rock **~11–20 km** below the lander is best explained by pores holding liquid water, about 17% of the rock volume. The authors note large uncertainties.
-
-### 2.2 Elysium volcanic province
-
-InSight sat on the flat plains of **Elysium Planitia**, just south of the **Elysium volcanic province**, Mars's second-largest volcanic region after Tharsis.
-
-| Feature | Detail |
-|---|---|
-| Location | Elysium and Cebrenia quadrangles; centered near 24.7° N, 150° E |
-| Structure | Three major volcanoes on a broad dome about **1,700 × 2,400 km** |
-| Volcanoes, north to south | **Hecates Tholus**, **Elysium Mons**, **Albor Tholus** |
-| Activity span | At least ~3.9 billion years; peak ~2.2 billion years ago; youngest activity ~2 million years ago |
-| Age contrast | The south-east is ~0.85 billion years younger than the north-west |
-| Hecates Tholus | Eruption dated ~350 million years ago; caldera glacial deposits 5–24 million years old |
-| Young lava | Flow units across Elysium Planitia, including Rahway Valles and Marte Vallis, are attributed to lava from the province |
-| Cerberus Fossae | A system of young fissures overlapping the south-east of the province, linked to volcanic and lava–water processes. InSight detected marsquakes coming from this region. |
-
-**Elysium Mons**
-
-| Item | Detail |
-|---|---|
-| Coordinates | 25.02° N, 147.21° E |
-| Height | ~12.6 km above its base; ~14.1 km above the Martian datum |
-| Diameter | ~240 km |
-| Summit caldera | ~14 km across, with sinuous channels past the rim |
-| Flanks | Slopes of ~7–7.5°, about 1.5× steeper than other Martian shield volcanoes |
-| Ranking | Third-tallest Martian mountain by relief, fourth-highest by elevation |
-| Discovery | Found in 1972 in images from **Mariner 9**, the first spacecraft to orbit another planet |
-| Distance from InSight | ≈ **1,380 km** great-circle (our calculation from the coordinates above, Mars radius 3,389.5 km) |
-
-**Why it matters for this project.** Elysium is one of the youngest volcanic regions on Mars. The Cerberus Fossae fissures at its edge turned out to be the main source of InSight's located marsquakes, so the ground motion in these instruments was recorded on the doorstep of a recently active volcanic province. The 2026 re-analysis of Viking-2 signals (§2.3) suggests the same broad region may already have been active in 1976.
-
-### 2.3 Marsquakes, and the Viking-2 precedent
-
-Three Mars landers have carried seismometers: **Viking 1** and **Viking 2** in 1976, and **InSight** in 2018.
-
-**Viking 1.** Its seismometer never released its launch lock (it "failed to uncage") and returned no useful data.
-
-**Viking 2** (Utopia Planitia) returned the only Martian seismic data before InSight:
-- **The instrument:** a 3-axis short-period sensor, 2.2 kg, 3.5 W, useful from about 0.1 to 10 Hz with peak sensitivity near 3 Hz.
-- **Placement:** bolted to the lander deck rather than coupled to the ground, so it was dominated by wind. About half its data allocation was unusable, and the noise floor only dropped when winds fell below ~2 m/s.
-- **Volume:** about 89 days (2,100+ hours) of low-noise data before it was switched off.
-- **Sampling modes:**
-  - *High Data Rate:* 20.2 samples per second per axis, usable only briefly.
-  - *Event mode*, the most-used: **average amplitude and positive zero-crossing counts** at 1 sample per second per axis.
-  - *Normal mode:* a 12.7 s running average sampled every 14.85 s.
-
-**Re-analyses**
-
-- **Lorenz et al. (2017)** documented the Viking-2 data archive in the PDS and showed how to use it as a meteorological record of the wind.
-- **Lazarewicz (2023), "Viking Marsquakes 1976 — Seismic Archaeology"** re-examined the two candidate events, Sol 53 and Sol 80. Wikipedia's Marsquake article reports that this 2023 re-evaluation confirmed both as marsquakes.
-- **"Fifty Years Later: Revisiting Viking 2 Seismic Signals Through InSight" (2026).** Eos and Universe Magazine (October 2026) report an *AGU Advances* study by **Xiao et al.** that compares the two Viking events with InSight data. It concludes that one of them could be a real marsquake, from the same region where InSight later recorded nearly 1,000 events. Wind remains a possible explanation. (We could not confirm that this is the same paper as the user-supplied PDF; see §15.)
-
-> **Design note.** Viking's event mode reduced the Martian ground to two numbers per second: **amplitude** and **zero-crossing count**. ELYSIUM MARS's Reason stage computes the same two quantities (RMS envelope and zero-crossing density) as its main control signals. The instrument is, in a sense, a 2019 VBB re-reading of Viking's 1976 measurement idea.
-
-**InSight event naming.** The Marsquake Service (MQS, ETH Zurich) catalogues each event two ways:
-- a **sol-based name** such as `S0105a`: sol 105, first event of that sol;
-- an internal **MQS event ID** such as `mqs2019fddj`, which is what names the event-waveform folders in the PDS.
-
-Events are sorted into frequency classes (low-frequency, broadband, high-frequency, very-high-frequency and others).
-
----
-
-## 3. The source data
-
-### 3.1 Where the files come from
-
-The event waveforms come from the NASA Planetary Data System (PDS) Geosciences Node, InSight SEIS archive bundle:
-
-```
-https://pds-geosciences.wustl.edu/insight/urn-nasa-pds-insight_seis/data/xb/event_waveform/elyse/<mqs-event-id>/
-```
-
-Each event folder holds many streams (VBB and SP sensors, several location codes and rates). Each stream comes as a `.mseed` file plus a PDS4 `.xml` label and an ASCII `.a.csv` export. For example, the `mqs2019fxyu` folder contains 17 streams across location codes 02, 03, 67 and 68. The same data are also served through EarthScope (formerly IRIS) FDSN web services and the IPGP SEIS data portal.
-
-### 3.2 File naming
-
-```
-xb.elyse.03.bhu.mqs2019drgb.1.mseed
-│  │     │  │   │           └─ file sequence number
-│  │     │  │   └─ MQS event ID
-│  │     │  └─ channel: B = broadband sample-rate band, H = high-gain seismometer, U = VBB axis U
-│  │     └─ location code (02 = 20 sps VBB velocity, 03 = 10 sps VBB velocity, in these files)
-│  └─ station: ELYSE (Elysium)
-└─ network: XB
-```
-
-The PDS label for `xb.elyse.02.bhu.mqs2019fxyu.1` gives the signal as **"vbb 1 velocity high gain science mode"** at 20.00 Hz.
-
-### 3.3 Format observed in all nine files
-
-| Property | Value |
-|---|---|
-| Container | MiniSEED (SEED 2.x data-only records), big-endian headers |
-| Record length | 512 bytes (from Blockette 1000) |
-| Encoding | **STEIM2** (encoding 11). Not raw 32-bit integers, so a Steim decoder is required. |
-| Blockettes | 1000 (encoding, word order, record length) and 1001 |
-| Gaps | None in any of the three events |
-
-### 3.4 The three events
-
-Sol numbers and local mean solar time (LMST) at InSight were computed from the UTC start times with the Mars24 algorithm (longitude 135.623° E). Our method gives Sol 116 for `mqs2019fxyu`, which matches its PDS label, and puts the landing at ~14:17 LMST.
-
-| | **Event 1** | **Event 2** | **Event 3** |
-|---|---|---|---|
-| MQS ID | `mqs2019drgb` | `mqs2019fddj` | `mqs2019fxyu` |
-| Stream | XB.ELYSE.**03**.BH{U,V,W} | XB.ELYSE.**03**.BH{U,V,W} | XB.ELYSE.**02**.BH{U,V,W} |
-| Sample rate | 10 sps | 10 sps | **20 sps** |
-| UTC window (aligned) | 2019-02-22 02:51:56 → ~03:51:57 | 2019-03-14 21:28:39 → ~21:43:29 | 2019-03-26 06:07:17 → 07:00:26 |
-| Aligned length | 36,015 samples · **60.0 min** | 8,902 samples · **14.8 min** | 63,782 samples · **53.2 min** |
-| Samples U / V / W | 36,015 / 36,225 / 36,181 | 9,090 / 8,902 / 9,291 | 63,782 / 63,921 / 63,817 |
-| Records U / V / W | 103 / 117 / 110 | 21 / 22 / 22 | 152 / 153 / 152 |
-| Sol · LMST | Sol 85 · ~13:12 (midday) | Sol 105 · ~18:29 (evening) | Sol 116 (PDS label) · ~19:50 (evening) |
-| Catalogue name | Not determined | Probably **S0105a** (see note) | Not determined |
-| Character observed | Low signal-to-noise; broadband energy dominated by long-period drift; no clear onset | Clear 0.1–1 Hz burst around 21:30–21:31 over a steady 1–4 Hz noise floor | Several 0.1–1 Hz swells near 06:10, 06:18–19 and 06:29–30; brighter 1–10 Hz floor |
-
-> **Note on catalogue names.** `mqs2019fddj` falls on Sol 105, and the MQS v14 changelog lists **S0105a** (Mw revised to 3.0 in v14). That makes S0105a the probable match, but we could not read the full catalogue in this session, so treat it as unconfirmed. We did not determine catalogue names for the other two events. The ETH catalogue page and the EarthScope Mars event service could not be reached from our environment.
-
-> **Why the timing matters.** Daytime on Mars (Event 1) is windy and turbulent, and the VBB picks that up. Evening is much quieter, which is when InSight detected most of its events. This matches what the instruments show: Event 1 is mostly atmosphere, and Events 2 and 3 carry clearer quake energy.
-
----
-
-## 4. Instrument architecture
-
-```
- ┌───────────────────────────── SeisConduct loop (offline) ─────────────────────────────┐
- │                                                                                       │
- │  PERCEIVE            REASON                  PLAN                ACT                  │
- │  MiniSEED  ──►  condition + features  ──►  phase classifier ──►  granular engine ──┐  │
- │  parser          (env, RMS, dx/dt,          FLOOR/ONSET/PEAK/     Texture (V,W)     │  │
- │  (Steim1/2)       zero crossings,           CODA/DRIFT +          Tone    (U)       │  │
- │  align UVW        pseudo-Z)                 layer multipliers     Rhythm  (U)       │  │
- │                                                                                    │  │
- │                                            REFLECT ◄── decision log ◄──────────────┘  │
- └───────────────────────────────────────────────────────────────────────────────────────┘
-
- Signal chain
- Texture ─► HP 140 Hz ─┐
- Tone ────► LP (res.) ─┼─► sum ─► DC-block 28 Hz ─► master LP ─┬─► dry ─────────────┐
- Rhythm ───────────────┘                                       ├─► reverb send ─► conv ─┤
-                                                               └─► delay send ─► dotted-8th ─┤
-                                                   compressor ◄────────────────────────────┘
-                                                        └─► make-up ×2.4 ─► master ─► analyser ─► out
-```
-
-**Timing model.** Two speed controls are separate, which is the core trick of granular synthesis:
-
-- **Speed** (100–1600×, default 300×) is the spectral speed-up. It sets the grains' playback rate, so it decides which part of the seismic band becomes audible. At 300×, 0.1–10 Hz of ground motion maps to 30 Hz–3 kHz.
-- **Scan** (1–60× event-seconds per audio-second) is how fast the playhead moves through the event. It sets the length of the performance, independent of pitch.
-
-**Scheduler.** A 25 ms look-ahead scheduler (`setInterval`) schedules grains up to 140 ms ahead against `AudioContext.currentTime`. The playhead's sample index at audio time *t* is `idx0 + (t − t0) · scan · rate`, wrapped to loop. Changing Scan re-anchors `idx0` and `t0` so the playhead never jumps. If the tab stalls (for example, in the background), the scheduler skips the backlog instead of firing it all at once.
-
-**Play buffers.** Each normalized component is written to an `AudioBuffer` at `rate × baseSpeed` (10 sps × 800 = 8 kHz; 20 sps × 800 = 16 kHz). An `OfflineAudioContext` then upsamples it to the device rate with the browser's high-quality resampler. Grains read from these buffers at `playbackRate = speed / baseSpeed`.
-
----
-
-## 5. PERCEIVE — MiniSEED parser
-
-The parser is a standalone script block (`<script id="mseed-parser">`) with no browser dependencies, so it can also run in Node for testing.
-
-**Record walk**
-
-1. **Header detection.** A record starts with a 6-character sequence number (digits or spaces) followed by a quality code `D/R/Q/M`.
-2. **Byte order.** The header is taken as big-endian if the BTIME year field at offset 20 is plausible (1900–2100); otherwise little-endian.
-3. **Fixed header fields:**
-   - station / location / channel / network codes;
-   - BTIME (year, day-of-year, h:m:s, 0.0001 s);
-   - sample count (offset 30);
-   - sample-rate factor and multiplier (32, 34), resolved per the SEED manual's four sign cases;
-   - activity flags and time correction (applied unless flag bit 0x02 says it is already in);
-   - data offset (44) and first-blockette offset (46).
-4. **Blockettes.** The walk follows the blockette chain:
-   - **1000** gives encoding, word order and record length (2ⁿ);
-   - **100** gives the actual sample rate.
-   - A guard counter stops malformed chains.
-5. **Record length fallback.** If Blockette 1000 is missing, the parser probes power-of-two offsets (256 B–64 KiB) for the next valid header.
-
-**Decoders**
-
-| Code | Encoding | Method |
+| # | Block | Purpose |
 |---|---|---|
-| 1 | INT16 | `DataView.getInt16` |
-| 3 | INT32 | `DataView.getInt32` |
-| 4 / 5 | FLOAT32 / FLOAT64 | `getFloat32` / `getFloat64` |
-| 10 | STEIM1 | 64-byte frames; 2-bit nibbles → 4×8, 2×16 or 1×32-bit differences |
-| 11 | **STEIM2** | As Steim1, plus dnib sub-codes → 1×30, 2×15, 3×10, 5×6, 6×5 or 7×4-bit sign-extended differences |
+| 1 | `<head>` | Viewport, favicons (MOLA Elysium Mons / Hecates / Albor PNGs + apple-touch-icon), header comment with full design notes |
+| 2 | `<style>` | Phosphor CRT theme (mint `#bff1e5`, rust `#e0663a`, blue `#7fb2c9`), layout, drawer, modal, mobile rules |
+| 3 | `<body>` markup | `#vision` canvas, header (title, scene label, chain label, Chain ID link, `$SEIS` CA), nav, caption, ensō button, HUD, drawer, README modal |
+| 4 | i18n script | `CONTRACT_ADDRESS`, `TOKEN_URL`, EN/ZH/RU/FR dictionaries, `applyLang()`, copy-to-clipboard, nav wiring |
+| 5 | `ELYSIUM_BUNDLE` | The nine MiniSEED files as base64 (~580 KB) |
+| 6 | `chain-feed` | The Elysium RPC poller and rolling block tape (PERCEIVE, live) |
+| 7 | `mseed-parser` + engine | Steim1/2 MiniSEED decoder, Mars + chain REASON, audio graph, band, sets, fusion engines, transport, drawer visualisation |
+| 8 | `ELYSIUM_TERRAIN` | MOLA elevation grids (~360 KB): 0.125° regional + 1° global |
+| 9 | `chain-view` + `elysium-vision` | The chain inside the picture (bedrock, weather, drum) and the terrain renderer, glyph layer, HUD |
 
-How the Steim decode works:
-- Frame 0, words 1 and 2 hold the forward integration constant **X₀** and the reverse constant **Xₙ**.
-- Samples rebuild as `x[0] = X₀`, `x[i] = x[i−1] + d[i]`. The first difference refers to the previous record, so it is ignored.
-- An integrity check confirms that `x[n−1] == Xₙ`.
-
-**Assembly**
-
-- Records are grouped by `NET.STA.LOC.CHA`, sorted by start time and joined.
-- Gaps are bridged with a linear ramp; overlaps are trimmed.
-- The trace's encoding, record count and gap count are kept for the interface.
-
-**Role assignment and alignment**
-
-- If U, V and W are all present (Mars mode), U goes to Tone/Rhythm, V to Texture-left and W to Texture-right.
-- Otherwise the parser falls back to Z/N/E (or 1/2), then to the first three channels. This lets the same instrument play terrestrial BHZ data.
-- The three VBB channels start up to ~15 s apart (Event 1: V at 02:51:41.49, W at 02:51:50.49, U at 02:51:56.59). They are cropped to their common time window so the same sample index means the same moment on all three.
-
-**Input paths**
-
-- `<input type="file" multiple>` or drag-and-drop anywhere on the page;
-- `ElysiumMarsV1.loadArrayBuffers([ab1, ab2, ab3])` or `[{name, buffer}, …]` for data fetched ahead of time;
-- `window.ELYSIUM_V1_BUNDLE` (base64), loaded automatically by the bundled build.
+Everything is plain ES2020 in classic `<script>` blocks that share one global lexical scope.
 
 ---
 
-## 6. REASON — signal conditioning and features
+## 3. Architecture
 
-### 6.1 Conditioning (Mars-specific)
+The engine follows the SeisConduct loop used across the SE1STR0N1CA instruments:
+**PERCEIVE → REASON → PLAN → ACT → REFLECT**.
 
-| Step | Why |
-|---|---|
-| Demean | Remove the DC offset. Raw counts sit at offsets in the thousands. |
-| 30 s cosine taper at both ends | Stops filter edge transients. Without it, a high-pass on Event 3 creates a large false "burst" in the first minute. |
-| **Zero-phase 2nd-order Butterworth high-pass, 0.08 Hz** (biquad run forward then backward) | Removes the VBB's long-period thermal and tilt drift. In Event 1, that drift made the broadband envelope a U-shaped curve across the hour. |
-| **UVW → pseudo-Z rotation** | The VBB axes tilt ~29.5° up from horizontal at azimuths ~120° apart. A 3×3 matrix of the axis direction vectors is inverted, and its vertical row combines U, V and W into a pseudo-vertical stream: the closest equivalent to the BHZ channel used in SOS. |
-| **Robust normalization** | Scale by the **99.5th percentile** of \|x\| instead of the peak, then soft-clip with `tanh(0.9·x/s)` into [−1, 1]. InSight "glitches" are larger than the quake signal, and peak normalization would bury the event. |
-| **Event-band analysis copy** (added in Prototype 2) | A second copy, low-passed at **1.2 Hz** (zero-phase), drives every analysis feature. The audio keeps the full band. Marsquake energy sits mostly in 0.1–1 Hz, while the 1–4 Hz lander and wind noise is steady and would hide the event from the phase classifier. |
-
-VBB orientations used (approximate published values; [azimuth°, dip°], SEED convention, negative dip = pointing up): **U [135.1, −29.4] · V [15.0, −29.2] · W [255.0, −29.7]**. Raw counts are treated as equal-gain, so the pseudo-Z is a musical approximation, not a calibrated vertical velocity.
-
-### 6.2 Features
-
-Frames use a 0.5 s hop and a 4 s window in event time. Running sums keep each frame O(1).
-
-| Feature | Definition | Used for |
-|---|---|---|
-| `envU`, `envV`, `envW` | Windowed RMS per component, normalized by its 98th percentile | Layer amplitude and density, stereo lean |
-| `M` | Combined envelope √((U²+V²+W²)/3), normalized | Master filter, reverb amount, kick gating |
-| `Ms`, `slope` | `M` smoothed over ±8 s; slope = Ms(t) − Ms(t − 8 s) | Phase classification (Plan) |
-| `derU` | Mean \|dx/dt\| of U, normalized | Texture grain length, Tone filter brightness, Tone lift |
-| `zcrZ`, `zcrZn` | Zero-crossing density of pseudo-Z (per event-second), normalized at the 95th percentile | Tone pitch (scale degree), Texture octave sparkle |
-| Zero-crossing list (U) | Positions with sub-sample interpolation, signed slope at each crossing, and the **rank** of each crossing's slope | Rhythm triggers |
-
-**Zero crossings use hysteresis.** The state flips only when the signal passes ±0.04, so small jitter around zero does not register. Each crossing's position is interpolated back to the true sign change.
-
-**Rank normalization** turns crossing slopes into a uniform 0–1 scale. A Rhythm threshold therefore maps directly to a hit probability, however loud or quiet the event is.
-
-**Rhythm uses full-band crossings.** From Prototype 2 onward, Rhythm crossings come from the full-band U trace, while all density and phase features come from the event band. Counts per event:
-
-| Event | Full-band U crossings | Event-band U crossings |
-|---|---|---|
-| drgb | 12,437 | n/a (Prototype 1 had no event band) |
-| fddj | 1,702 | 188 (too sparse to drive Rhythm) |
-| fxyu | 25,400 | n/a |
-
----
-
-## 7. PLAN — event-phase classifier
-
-Every 250 ms of audio time, Plan reads the smoothed envelope `Ms` and its slope at the playhead:
-
-| Phase | Condition (checked in this order) | Musical intent |
-|---|---|---|
-| **ONSET** | slope > 0.06 | Energy arriving: Rhythm ×1.4, Texture ×1.3, dry and open |
-| **PEAK** | Ms > 0.55 | Full activity |
-| **CODA** | slope < −0.02 and Ms ≥ 0.18 | Long-tailed attenuation: Tone ×1.3, most reverb, filter closing |
-| **FLOOR** | Ms < 0.18 | Noise floor: sparse Texture, Rhythm ×0.45, dark |
-| **DRIFT** | anything else | Neutral |
-
-| Multiplier | FLOOR | ONSET | PEAK | CODA | DRIFT |
-|---|---|---|---|---|---|
-| Texture | 0.60 | 1.30 | 1.20 | 0.80 | 1.00 |
-| Tone | 1.00 | 0.80 | 1.00 | 1.30 | 1.00 |
-| Rhythm | 0.45 | 1.40 | 1.20 | 0.70 | 1.00 |
-| Space | 0.85 | 0.35 | 0.45 | 1.00 | 0.60 |
-| Filter | 0.55 | 1.00 | 1.00 | 0.70 | 0.85 |
-
-- **Hysteresis.** A new phase must hold for 3 consecutive Plan ticks before it takes over.
-- **Smoothing.** Multipliers glide toward their targets (8% per tick), so changes never step audibly.
-- **Continuous modulation**, also set each Plan tick:
-  - Master LP cutoff = `base(Filter) · (0.3 + 0.7·M^0.6) · mul.filter`, where base runs from 120 Hz to 14 kHz on an exponential curve.
-  - Tone LP cutoff = 500 + 2600·derU Hz.
-  - Reverb send = `Space · (0.25 + 0.9·mul.space·(1.1 − M))`, so reverb grows as energy falls.
-  - Delay send scales with Space and the Rhythm multiplier; dry level = 1 − 0.35·Space.
-
-This is the "electronica attenuation" behavior: as the coda decays, the sound does not just get quieter. It gets darker, longer and more reverberant.
-
----
-
-## 8. ACT — three-layer granular engine
-
-Every grain is one `AudioBufferSourceNode` → `GainNode` (envelope) → `StereoPannerNode` → layer bus, and it disconnects itself when it ends. Smooth grains use a 64-point sin² (Hann) envelope via `setValueCurveAtTime`. Percussive grains get a 2 ms attack and an exponential decay.
-
-### 8.1 Texture — BHV + BHW (stereo field)
-
-| Parameter | Mapping |
-|---|---|
-| Source | V or W, chosen by their relative local envelope |
-| Pan | V −0.65, W +0.65, plus 0.3 × (eW − eV)/(eV + eW) toward the louder component, ±0.2 jitter |
-| Read position | Playhead ± 3 s of event time (spray) |
-| Duration | 30–160 ms; a higher U derivative gives shorter grains |
-| Pitch | speed/baseSpeed × 2^(±0.3 st jitter); jumps an octave with probability 0.15 + 0.4·zcrZn |
-| Amplitude | 0.08 + 0.32·max(eV, eW) |
-| Density | (3 + 68·e^1.2) × (0.25 + Texture slider) × Plan multiplier: about 3–70 grains/s |
-| Bus | High-pass 140 Hz |
-
-### 8.2 Tone — BHU wavetable grains
-
-The Tone layer turns noise-like seismic data into **pitched** sound. Each grain loops a tiny slice of the BHU waveform (`loop = true`, `loopEnd − loopStart = r / f₀`), so one slice of Martian ground motion becomes one cycle of an oscillator:
-
-- **Pitch** is set by the loop length, so it stays exact at any Speed.
-- **Speed sets the timbre.** At 300×, one 110 Hz cycle holds ~3.4 s of 10 sps seismic data.
-
-| Parameter | Mapping |
-|---|---|
-| Scale | A minor pentatonic over two octaves from A2 (110 Hz): 0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24 semitones |
-| Scale degree | round(zcrZn × 8). A busier signal climbs; a quiet coda sinks toward the root. 35% chance of the chord tone two degrees below. A derivative spike lifts it up to 2 degrees. |
-| Duration | 0.35 + 1.3·(1 − envU) s. Quieter means longer, overlapping drones. |
-| Amplitude | 0.06 + 0.16·√envU |
-| Pan | Slow sine LFO (0.13 rad/s, ±0.35) plus jitter |
-| Density | (1.2 + 5·envU) × (0.3 + Tone slider) × Plan multiplier |
-| Bus | Resonant low-pass (Q 4), cutoff tracking the U derivative |
-
-### 8.3 Rhythm — BHU zero crossings on a 16th grid
-
-The grid runs at 100 BPM in 16th notes (150 ms). On each step:
-
-1. Map the step's audio-time span to its span of event samples.
-2. Find the BHU zero crossing nearest the step boundary within that span (binary search).
-3. Fire if that crossing's slope rank ≥ 1 − p, where p = Rhythm × 0.85 × Plan multiplier + accent. The accent is +0.15 on beats, +0.05 on 8ths and −0.05 on off-beats.
-4. Choose the voice:
-   - **Seismic kick** (beat steps, rank > 0.6, M > 0.2): BHU at 0.22× the current rate, 220 ms, through a 180 Hz low-pass.
-   - **Click/hat:** the crossing itself at 3–6× rate, 15–65 ms, panned ±0.4 by the crossing's direction (rising or falling).
-
-A dotted-8th feedback delay (450 ms, 38% feedback, 2.4 kHz low-pass in the loop) turns sparse hits into echoing patterns.
-
-### 8.4 Master processing
-
-| Stage | Settings |
-|---|---|
-| DC block | High-pass 28 Hz |
-| Master filter | Low-pass, Q 0.9, modulated by Plan |
-| Reverb | Generated stereo impulse response, 5.5 s with 25 ms pre-delay. Its one-pole low-pass darkens over the tail: a nod to Mars's thin CO₂ atmosphere (~0.6% of Earth's surface pressure), which strongly absorbs high frequencies. |
-| Compressor | −20 dB threshold, 12 dB knee, 4:1, 6 ms attack, 280 ms release |
-| Make-up gain | ×2.4 (added after Prototype 1 measured −29 dBFS RMS) |
-| Master | Volume slider, 0.3 s fade on Begin and Stop |
-
----
-
-## 9. REFLECT — decision log
-
-Reflect writes to the on-screen log (newest first, 80 lines kept) and to the console (`[ELYSIUM MARS]`). Entries are stamped with the event-time UTC at the playhead. It logs:
-
-- system events: parse summary, conditioning, audio setup, begin/stop, seek, loop;
-- every committed phase change, with envelope and slope;
-- a summary every 6 s: phase, envelope, pseudo-Z zero-crossing rate, chosen Tone frequency and interval, Texture multiplier, Rhythm hit count, master LP cutoff.
-
-Example from Prototype 3 (`mqs2019fxyu`):
-
-```
-[06:07:17] perceived 3 channel(s) · 63782 aligned samples @ 20 sps · 53.2 min from 2019-03-26 06:07:17 UTC
-[06:07:17] reasoned: 25400 BHU zero crossings · UVW→pseudo-Z rotation applied · audio HP 0.08 Hz · features 0.08–1.2 Hz
-[06:07:17] begin · speed 300× · scan 21.5× (2.5 min per pass)
-[06:07:52] PHASE → ONSET  (env 0.45, slope +0.096)
-[06:09:05] PHASE → CODA  (env 0.40, slope -0.023)
-[06:10:29] PHASE → ONSET  (env 0.91, slope +0.101)
-[06:11:32] ONSET env 0.38 · zcr 1.18/s → tone 294 Hz (+17st) · tex ×1.14 · rhythm 24 hits · LP 2.11 kHz
+```mermaid
+flowchart LR
+  subgraph PERCEIVE
+    A[ELYSIUM_BUNDLE<br/>9 × MiniSEED] --> B[Steim2 decode<br/>UVW → Z rotation]
+    C[Elysium RPC<br/>JSON-RPC batches] --> D[Rolling tape<br/>6,000 blocks · 10 min]
+  end
+  subgraph REASON
+    B --> E[Mars features<br/>HP 0.08 Hz · LP 1.2 Hz]
+    D --> F[Chain features<br/>log · 20 s detrend · 0.5 s smooth]
+  end
+  E --> G[(Six performers)]
+  F --> G
+  subgraph PLAN
+    G --> H[Phases per seat<br/>FLOOR ONSET PEAK CODA DRIFT]
+    H --> I[Engine A/B/C/D<br/>role seating · conduct]
+  end
+  subgraph ACT
+    I --> J[Room · Singer · Rhythm<br/>granular voices]
+    J --> K[Bus: reverb · delay · accumulator · LP]
+    K --> L((Speakers))
+  end
+  J --> M[VBUS event bus] --> N[Vision: terrain + bedrock]
+  I --> O[REFLECT · band log]
 ```
 
----
-
-## 10. Interface and visualization
-
-- **Header:** "ELYSIUM MARS", plus a subtitle with mission, sensor, place, station ID and event ID. The station and event IDs come from the loaded files.
-- **Intake:** a drop zone and one chip per channel showing code, sample count, rate, encoding, record count, gaps and assigned role.
-- **Transport:** a Begin/Stop button and a SeisConduct indicator that lights the active stage. The readout shows event-time UTC at the playhead, current phase, grains per second, position and BPM.
-- **Canvas:**
-  - three lanes (BHU in rust, BHV and BHW in Martian-sunset blue), drawn as per-pixel min/max of the **0.08–1.2 Hz event band**;
-  - the combined envelope as a dust-colored backdrop;
-  - time ticks spaced 1, 2, 5, 10 or 30 minutes to suit the record length;
-  - a playhead with its ±3 s spray window;
-  - fading dots for each grain on the lane it came from;
-  - a log-frequency spectrum strip (30 Hz–16 kHz) from an `AnalyserNode`.
-
-  **Click the canvas to seek.**
-- **Controls:** Texture, Tone, Rhythm, Filter, Speed, Scan, Space, Volume. Scan sets itself on load to give about 2.5 minutes per pass.
-- **Styling:** a dark monospace theme. It adapts to phone width (the canvas shrinks to 280 px, the readout wraps).
+**Scheduling:** a 25 ms `setInterval` (`TICK_MS`) schedules 16th-note steps up to 150 ms ahead (`LOOKAHEAD`) on the `AudioContext` clock. `plan()` runs every 0.25 s; chain performers are rebuilt every 2 s (`REBUILD_S`).
 
 ---
 
-## 11. The three prototypes
+## 4. Data source 1 — InSight marsquakes
 
-The prototypes were developed in sequence on one codebase. Each event's data exposed a limitation that the next version fixed. The current `v1-elysium-mars.html` includes all three rounds of changes and can load any of the three events.
+### The events
 
-### Prototype 1 — `mqs2019drgb` (Sol 85, midday, 10 sps, 60 min)
+| Event | Sol | Local time | Station | Rate | Length | Home seat |
+|---|---|---|---|---|---|---|
+| `mqs2019drgb` | 85 | 13:12 LMST (midday) | XB.ELYSE.03 | 10 sps | 60.0 min | Room |
+| `mqs2019fddj` | 105 | 18:29 LMST (dusk) | XB.ELYSE.03 | 10 sps | 14.8 min | Singer |
+| `mqs2019fxyu` | 116 | 19:50 LMST (dusk) | XB.ELYSE.02 | 20 sps | 53.2 min | Rhythm |
 
-**Brief:** build a self-contained ELYSIUM MARS-style instrument for InSight VBB U/V/W data, with a MiniSEED parser, the SeisConduct loop, three granular layers, filter, compressor, reverb and delay, and a minimal interface.
+Each event is three VBB components (BHU, BHV, BHW), nine files in total, bundled as base64 in `window.ELYSIUM_BUNDLE` and decoded at load.
 
-**Findings and decisions**
+### PERCEIVE (Mars)
 
-- **Parser.** The files turned out to be **Steim2**, not raw int32, so we wrote a full Steim1/Steim2 decoder (keeping int16/int32/float support).
-- **Drift.** The broadband envelope was dominated by long-period drift, hence the 0.08 Hz zero-phase high-pass.
-- **Low SNR.** The 1–4 Hz band showed no clean onset, hence robust percentile normalization and a phase classifier with hysteresis.
-- **Tone layer.** Transposing noisy seismic grains does not produce pitch, so we used loop-based wavetable grains.
-- **Rhythm layer.** Raw crossings would fire on almost every step, so we added slope-rank selection on a 16th grid.
-- **Defaults:** Speed 300×, Scan 24× (2.5 min per pass).
-- **Level fix.** First measurement was −29 dBFS RMS; adding ×2.4 make-up gain brought peaks to about −5 dBFS.
+- **MiniSEED decoding** (`mseed-parser`): Steim1 / Steim2 compressed frames, record headers, start times, sample rates. Traces are grouped by event id (`mqsYYYY…`) and sliced to their common time window.
+- **VBB rotation:** U/V/W are rotated to a vertical Z using the SEIS VBB orientations (`VBB_ORIENT`: azimuth/dip per axis) and a 3×3 inverse (`uvwToZ`).
+- **Mars time:** UTC start → Mars Sol Date → local mean solar time at InSight's longitude (135.623°E), counted in sols from landing (26 Nov 2018). This drives the event labels and the sol clock's starting hour.
 
-**Result:** about 50 grains/s. Sparse, atmospheric and mostly a "noise floor" piece, which suits a midday recording dominated by wind.
+### REASON (Mars)
 
-### Prototype 2 — `mqs2019fddj` (Sol 105, evening, 10 sps, 15 min)
-
-**Brief:** replace the data with event 2.
-
-**Findings and decisions**
-
-- **Shorter record.** A quarter of the length, so Scan defaulted to 6× (2.5 min per pass) and the time axis switched to 2-minute ticks.
-- **Hidden burst.** A clear 0.1–1 Hz burst sat under a steady 1–4 Hz noise floor that the classifier could not see past, so we added the **event-band analysis copy** (0.08–1.2 Hz) for all features. The audio stays full band.
-- **Rhythm too sparse.** The event band gave only 188 crossings in 15 minutes, so Rhythm crossings switched back to the full-band trace (1,702).
-- **Labeling.** The event ID in the subtitle now comes from the filenames.
-
-**Result:** the classifier tracked FLOOR → ONSET (21:28:56) → CODA (21:29:21) → DRIFT (21:29:50). About 17–22 grains/s, with 5–11 Rhythm hits per 6 s. The most defined, single-gesture piece of the three.
-
-### Prototype 3 — `mqs2019fxyu` (Sol 116, evening, **20 sps**, 53 min)
-
-**Brief:** replace the data with event 3.
-
-**Findings and decisions**
-
-- **Different stream.** Location code **02** at **20 sps**: double the bandwidth (Nyquist 10 Hz). Rate-dependent values already adapt: the play buffer is built at 16 kHz and the feature low-pass is min(1.2 Hz, 0.45 × rate).
-- **False opening burst.** An apparent energy burst in the first minute turned out to be a filter edge artifact (0.2 relative once tapered), and the existing 30 s taper already handles it. The real swells are near 06:10, 06:18–19 and 06:29–30 UTC.
-- **Scan sets itself** to about 2.5 min per pass for any record length (21.5× here).
-- **Station ID** in the subtitle now comes from the files (XB.ELYSE.02).
-- **Display.** At 20 sps the full-band waveform lanes turned into flat noise bands, so the canvas now draws the **event band**, which shows the quake.
-
-**Result:** about 30–37 grains/s, peaks −3 to −4 dBFS. Three separate swell and coda cycles per pass: the busiest and brightest of the three pieces.
-
-### Comparison
-
-| | Prototype 1 · drgb | Prototype 2 · fddj | Prototype 3 · fxyu |
-|---|---|---|---|
-| Record | 60 min @ 10 sps | 15 min @ 10 sps | 53 min @ 20 sps |
-| Local time | Midday (windy) | Evening | Evening |
-| Audible band at 300× | 30 Hz–1.5 kHz | 30 Hz–1.5 kHz | 30 Hz–3 kHz |
-| Default Scan | 24× | 6× | 21.5× (auto) |
-| Grains/s (tested) | ~52 | ~17–22 | ~30–37 |
-| Character | Diffuse, drifting texture | One clear rise and long coda | Several swells, brighter, busier rhythm |
+| Step | Detail |
+|---|---|
+| Demean + taper | 30 s cosine taper at both ends |
+| High-pass | 0.08 Hz zero-phase biquad (VBB long-period drift) |
+| Event band | 1.2 Hz zero-phase low-pass copy (`FEATURE_LP_HZ`) for analysis and warm wavetables |
+| Scaling | Robust: 99.5th percentile + `tanh` soft-clip (glitch-proof) |
+| Frames | Hop 0.5 s, window 4 s |
+| Features | Own-scale envelope `M`, smoothed `Ms` (±16 frames ≈ ±8 s), `slope` (16-frame difference), zero-crossing density `zcrZn`, derivative energy `derU`; shared-scale `Mx` (band energy across all events) and `Ax` (>1.2 Hz wind/lander energy) |
+| Zero crossings | Hysteresis ±0.04 with sub-sample position, slope sign and slope rank → drive hats |
 
 ---
 
-## 12. Verification and testing
+## 5. Data source 2 — the Elysium chain
 
-| Test | Method | Result |
+### Why a blockchain fits a seismic engine
+
+Elysium (Arbitrum Orbit, operated with Conduit, gas in HYPE, settles to HyperEVM) produces **one canonical block every 100 ms**. That makes the network a **10-samples-per-second instrument**, the same rate as the 10 sps VBB channels the engine was built for. Each block is one sample on three channels:
+
+| Channel | Value per block | Musical home seat |
 |---|---|---|
-| Parser correctness | The parser script was extracted from the HTML and run in Node on all 9 files. Output was compared with **ObsPy** (`obspy.read`): sample counts, start times, first and last 50 samples, and integer sum. | **Exact match** on all 9 channels; start time difference 0.000 ms; no gaps |
-| Steim integrity | X₀/Xₙ check inside the decoder | No warnings |
-| Runtime | Headless Chromium (Playwright): load by file input and by bundle, click Begin, run 9–15 s, seek, change Scan, stop and restart | No page errors or console errors/warnings |
-| Output level | `AnalyserNode` time-domain sampling, 60–100 frames | Peak −2.9 to −7.3 dBFS across builds and events; median RMS about −21 to −30 dBFS; no NaNs; light compression (−1.6 to −2.7 dB gain reduction) |
-| Behavior | Phase sequence, grain rate and Rhythm hit counts read from the instrument state | As described in §11 |
-| Visual | Screenshots at 1100 px wide | Lanes, playhead, grain dots, spectrum and log rendering correctly |
+| **GAS** | `log1p(gasUsed)` | Room |
+| **TXN** | `log1p(transactions.length)` | Singer |
+| **WGT** | `log1p(gasUsed / max(1, txCount))` | Rhythm |
 
-Not tested: listening on real speakers or headphones, and Safari or Firefox. Testing used headless Chromium only.
+### PERCEIVE (chain) — `chain-feed`
+
+| Mechanism | Detail |
+|---|---|
+| Endpoint | `https://rpc.elysium.kinetiq.xyz`, standard JSON-RPC, read-only |
+| Backfill | `eth_blockNumber`, then the last **1,800 blocks** (3 min) in batches of 50 `eth_getBlockByNumber(…, false)`; a failed batch halves its size |
+| Ready | ≥ 600 blocks (60 s) and the head clock running (`CHAIN.ready`) |
+| Live poll | Every 400 ms: one batch `[eth_blockNumber, getBlock(next … next+K)]`, K = 6–40 by poll interval; exponential back-off to 6 s on errors; ≥ 2 s when the tab is hidden |
+| Tape | Parallel arrays (`gas`, `txn`, `ts`) trimmed to **6,000 blocks** (10 min) |
+| Gaps | If the tab sleeps or the RPC stalls (> 300 blocks behind), missing blocks are held at the last value so the tape never tears |
+| Block rate | Measured from block timestamps (1 s granularity) over the last minute, smoothed |
+| Head clock | A smoothed estimate of the newest stored block in `performance.now()` time; slews 15 % toward each observation, hard-resets beyond 60 blocks of error |
+| Finality | Every 8 s: `eth_getBlockByNumber('finalized')` (fallback `'safe'`). A jump of > 300 blocks = a batch settled on HyperEVM → `onBatch()` |
+
+### REASON (chain) — `reasonChain()`
+
+Recomputed from the whole tape every 2 s:
+
+1. `log1p` per block per channel.
+2. **Detrend:** subtract a 20 s centred moving average. Partial windows at the edges, so there's **no taper** and the live edge stays live.
+3. **Event band:** two 0.5 s moving averages (≈ 1 Hz low-pass).
+4. Robust scaling as Mars (99.5th percentile + `tanh`).
+5. Frames and features identical in shape to Mars (hop 0.5 s, window 4 s, `M`, `Ms`, `slope`, `zcrZn`, `derU`, zero crossings with ranks), plus:
+   - `Mx`: the channel's real level (4 s average of log values), placed between its 2nd and 98th percentiles on the tape → *how busy the chain really is*;
+   - `Ax`: block-to-block jitter above the event band → the chain's "wind".
+
+### The batch cycle
+
+`cycleState()` = time since the newest finalized block ÷ the ~15 min batch cadence → `f ∈ [0, 1.25]`, giving `dayness`, `night`, an `hh:mm` readout and a part: `settled` (< 12 %), `open` (< 50 %), `pending` (< 85 %), `deep`. If the RPC exposes no finality tag, a 15-minute wall clock stands in.
 
 ---
 
-## 13. Usage
+## 6. Performers and the shared feature model
 
-1. Open `v1-elysium-mars.html` in a current Chrome, Edge, Firefox or Safari. No server or network connection is needed.
-2. Drop the three files (`xb.elyse.LL.bhu|bhv|bhw.<mqs-id>.1.mseed`) onto the page, or click the drop zone to pick them. The channel chips confirm decoding.
-   - Or open `v1-elysium-mars-bundled.html`, which has its event built in.
-3. Press **Begin**; browsers require a click before audio can start.
-4. Play:
-   - **Texture / Tone / Rhythm:** layer levels and densities.
-   - **Filter:** master low-pass ceiling; the envelope opens it further.
-   - **Speed:** pitch and timbre of the seismic band (100–1600×).
-   - **Scan:** how fast the event passes; set automatically on load.
-   - **Space:** reverb and delay.
-   - **Click the waveform** to jump to a moment in the event.
-5. To load another event, drop a new set of three files at any time.
-
-**From code**
+All six performers share one shape, so every voice function works on either world:
 
 ```js
-const bufs = await Promise.all(urls.map(u => fetch(u).then(r => r.arrayBuffer())));
-await ElysiumMarsV1.loadArrayBuffers(bufs);   // or [{ name, buffer }, …]
-ElysiumMarsV1.begin();
-ElysiumMarsV1.params.speed = 500;             // live parameter object
+{
+  id, kind: 'mars' | 'chain', rate, n, hop, nF,
+  data:  { U, V, W },          // full-band, robust-scaled (−1…1)
+  dataF: { U, Z },             // event band + combined
+  feat:  { M, Ms, slope, Mx, Ax, zcrZn, envU, derU },   // per-frame features
+  zc:    { pos, slope, rank }, // zero crossings
+  buf:   { U, V, W, UF, ZF },  // AudioBuffers at 880× (see §7)
+  base, secPerSample
+}
 ```
 
-**Getting more events.** Browse `…/data/xb/event_waveform/elyse/` in the PDS SEIS bundle and download the three `bh{u,v,w}` `.mseed` files for one location code (02 or 03). Or request `XB.ELYSE.<loc>.BH?` for a time window from the EarthScope FDSN dataselect service.
+For chain performers, V/W are the other two channels (GAS → TXN, WGT; TXN → WGT, GAS; WGT → GAS, TXN), which supply texture.
+
+**Playheads** (`idxAt(e, t)`):
+
+| Kind | Rule |
+|---|---|
+| Mars | `idx0 + (t − t0) × SCAN × rate`, looping the event (SCAN default 16×) |
+| Chain | `blockAt(t) − first`, with `blockAt(t) = headClock(perf(t)) − LAG × blockRate`: the band hears each block **LAG** seconds after it was made (default 4 s) |
 
 ---
 
-## 14. Limitations and caveats
+## 7. Sound engine
 
-- **Not instrument-corrected.** Samples are raw counts, high-passed and percentile-normalized. They are not converted to m/s, and the instrument response is not removed. Amplitudes are relative, for musical use only.
-- **Pseudo-Z is approximate.** It uses nominal published VBB orientations and assumes equal gain on all three axes. For science-grade rotation, use the dataless SEED / StationXML response and orientation metadata.
-- **Glitches are softened, not removed.** Soft-clipping keeps glitches from dominating the sound, but they are not detected or subtracted.
-- **Phase labels are musical states.** FLOOR, ONSET, PEAK, CODA and DRIFT come from envelope heuristics. They are not seismological P/S picks or MQS event classes.
-- **Event identification is incomplete.** Only `mqs2019fddj` has a probable catalogue name (S0105a), and that match is not confirmed.
-- **Randomness.** Grain scheduling uses `Math.random`, so no two performances are sample-identical. Seeding a PRNG would make renders reproducible.
-- **Browser support.** Requires `StereoPannerNode` and `OfflineAudioContext`. Background tabs throttle timers, and the scheduler skips the backlog rather than playing it all at once.
+### Wavetable grains at the 880× standard
 
----
+Every audio source is the data itself. Each channel is resampled (4-point cubic, synchronous JavaScript) into an `AudioBuffer` at **880× its sample rate**, so 1 Hz of ground motion (or of chain activity) becomes **880 Hz (A5)**. A grain is an `AudioBufferSourceNode` reading a slice of that buffer:
 
-## 15. References and data sources
+- **Pitch:** the slice is looped at `loopLen = rate / f0`, so the waveform of the quake (or of block history) *is* the oscillator timbre at the chosen note.
+- **Envelopes:** Hann (`setValueCurveAtTime`), `perc` (fast attack, exponential decay) and `organ` (held, quick release).
+- **Sources:** event band `UF`/`ZF` for warm pads and melody; full band `U/V/W` for hats, air and runs.
 
-**About the PDFs.** Three PDFs were described as attached earlier in this thread, but none were present in this session's files. The citations below use the public pages and links supplied; content attributed to those papers comes from those pages and from secondary coverage.
+### Audio graph
 
-1. Lorenz, R. D., et al. (2017). *Viking-2 Seismometer Measurements on Mars: PDS Data Archive and Meteorological Applications.* Earth and Space Science. https://agupubs.onlinelibrary.wiley.com/doi/10.1002/2017EA000306
-2. *Fifty Years Later: Revisiting Viking 2 Seismic Signals Through InSight* (2026). https://www.researchgate.net/publication/415048583_Fifty_Years_Later_Revisiting_Viking_2_Seismic_Signals_Through_InSight. Related coverage: Francis, M. R. (21 Oct 2026), "InSight into Seismology on the Red Planet," *Eos*, reporting Xiao et al., *AGU Advances*, doi:10.1029/2026AV002319. https://eos.org/?p=251816
-3. *InSight-Seismic-Data-Mars-China-Analysis-2026.pdf*: user-supplied. Not available in this session; not cited for content.
-4. Lazarewicz, A. R. (2023). *Viking Marsquakes 1976 — Seismic Archaeology.* JGR Planets. https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2022JE007660
-5. *Basic processing of the InSight seismic data from Mars for further seismological research* (2025). https://www.sciencedirect.com/science/article/pii/S1674451925000400
-6. EarthScope (2024). *InSight data may have revealed water deep below the surface of Mars* (Wright et al., PNAS, doi:10.1073/pnas.2409983121). https://www.earthscope.org/news/insight-data-may-have-revealed-water-deep-below-the-surface-of-mars/
-7. Viking Lander Seismometry Final Report (PDS). https://pds-geosciences.wustl.edu/viking/vl2-m-seis-5-rdr-v1/vl_9020/document/viking_seismometry_final_report.pdf
-8. *Analysis of Data from Viking 2 Helped Identify a Previously Unknown Marsquake.* Universe Magazine (Oct 2026). https://universemagazine.com/en/analysis-of-data-from-viking-2-helped-identify-a-previously-unknown-marsquake/
+```mermaid
+flowchart LR
+  subgraph Voices
+    R[Room] --> RL[LP 2.4 kHz<br/>+ chord-block sweep]
+    A[Air] --> AH[HP 3.8 kHz]
+    S[Singer] --> SL[LP 3.2 kHz]
+    RU[Runs] --> RH[HP 500 Hz]
+    B[Bass] --> BL[LP 420 Hz]
+    K[Kick] --> KL[LP 170 Hz]
+    RM[Rim] --> RB[BP 1.9 kHz]
+    H[Hats] --> HH[HP 2.6 kHz]
+  end
+  RL & AH & SL & RH & BL & KL & RB & HH --> SUM[Sum] --> DC[DC block 24 Hz] --> LP[Master LP]
+  SUM --> REV[Convolver<br/>6 s synthetic tail] --> LP
+  SUM --> DLY[Delay · dotted 8th<br/>fb 0.36 · LP 2.6 kHz] --> LP
+  SUM --> TLA[Time-lag accumulator] --> LP
+  LP --> CMP[Compressor<br/>−18 dB · 3.5:1] --> MU[Make-up ×2.2] --> MG[Master gain] --> AN[Analyser] --> OUT((Output))
+```
 
-**Data and catalogues**
+**Time-lag accumulator** (after Terry Riley's two linked tape recorders): two long delays of **3 bars** and **5 bars**, each feeding itself and the other through a `fb·[[.6,.4],[.4,.6]]` matrix (maximum loop gain = `fb` ≤ 0.85). Each pass loses high end (LP 3.8 / 3.1 kHz) and goes through a `tanh` soft saturator with slope ≤ 1, so the loop is always stable. Slow wow LFOs (0.31 Hz and 0.23 Hz) modulate the delay times, and the two machines are panned ±0.55. Feedback is set every plan (see §9).
 
-- PDS Geosciences Node — InSight SEIS: https://pds-geosciences.wustl.edu/missions/insight/seis.htm
-- Event waveform folder used for Event 3: https://pds-geosciences.wustl.edu/insight/urn-nasa-pds-insight_seis/data/xb/event_waveform/elyse/mqs2019fxyu/
-- MQS catalogue v14 (PDS derived data): https://pds-geosciences.wustl.edu/insight/urn-nasa-pds-insight_seis/data_derived/mqs_catalog_v14/
-- Mars Seismic Catalogue v14 (ETH Zurich): https://www.insight.ethz.ch/en/seismicity/catalog/v14/
-- EarthScope / IRIS — InSight data access: https://www.iris.edu/hq/sis/insight#DMC
-- IPGP — SEIS data releases: https://www.seis-insight.eu/en/science/seis-data/seis-data-releases
-- InSight Analyst's Notebook — SEIS data products: https://an.rsl.wustl.edu/help/Content/About%20the%20data/Data%20products/INS/SEIS%20data%20products.htm
-
-**General background**
-
-- InSight: https://en.wikipedia.org/wiki/InSight
-- Elysium volcanic province: https://en.wikipedia.org/wiki/Elysium_(volcanic_province)
-- Elysium Mons: https://en.wikipedia.org/wiki/Elysium_Mons
-- Mariner 9: https://en.wikipedia.org/wiki/Mariner_9
-- Marsquake: https://en.wikipedia.org/wiki/Marsquake
-
-**Software**
-
-- ObsPy, used only for verification: https://www.obspy.org
-- Mars24 time algorithm (Allison & McEwen), used for the sol and LMST calculations: https://www.giss.nasa.gov/tools/mars24/
+**Mariner** adds a string-ensemble chorus send and a resonant room-filter sweep, one rise and fall per chord block.
 
 ---
 
-*ELYSIUM MARS is part of the SE1STR0N1CA / ELYSIUM MARS family of seismic sonification instruments by SHOOK.*
+## 8. Composition: clocks, harmony, sets
+
+### Fixed frame
+
+| Element | Value | Origin |
+|---|---|---|
+| Key / chord | G major, Gadd9 home | — |
+| Tempo | 108 BPM (16th = 139 ms) | — |
+| Pedal | G1 + G2, permanent | — |
+| Chord blocks | 5 bars | Sol 85 = 5 × 17 |
+| Melody cell | 7 eighths | Sol 105 = 3 · 5 · 7 |
+| Bass ostinato | 4 beats | Sol 116 = 4 × 29 |
+| HOME | every 140 bars (all loops realign on G) | lcm(20-bar chord loop, 7 eighths, 1 bar) |
+| Sets | every 95 bars (≈ 3.5 min) | 19 chord blocks |
+| Melody scale | G major pentatonic D4…A5; runs G5…E7 | safe over every chord |
+
+### Three clocks
+
+1. **Loops**: 5 / 7 / 4 drift and realign every 140 bars at HOME.
+2. **Sol clock**: each HOME cycle is one hour of a Martian day, starting at the room event's local hour. It sets brightness, wind, dusk echoes and night, and picks each cycle's **harmonic variant** from a day-part pool. **Sol swing:** every 4th bar is stretched by the sol/day ratio (1.0275).
+3. **Batch cycle** (chain): unsettled time adds accumulator feedback (scaled by how much of the band the chain holds); a settled batch triggers a home swell.
+
+### Harmonic variants
+
+One variant per HOME cycle (loops 2–6 of 7; loops 1 and 7 are always Home):
+
+| Variant | Progression |
+|---|---|
+| Home | Gadd9 · Em7 · Cmaj7 · Dsus4 |
+| Am turn | Gadd9 · Am7 · Cmaj7 · Dsus4 |
+| Naive | Dsus4 · Em7 · Cmaj7 · Em7 |
+| Resolve | Gadd9 · Em7 · Cmaj7 · Dsus4→D |
+| Bm lift | Gadd9 · Bm7 · Cmaj7 · Dsus4 |
+| Wander | Cmaj7 · Em7 · Am7 · Dsus4 |
+| Lydian sky | Gadd9 · A/G · Gadd9 · A/G |
+| Minor night | Em9 · Cmaj7 · Am7 · Dsus4 |
+
+Day pools: night → Minor night, Naive, Wander · dawn → Am turn, Resolve, Wander · day → Lydian sky, Bm lift, Am turn · dusk → Resolve, Naive, Am turn.
+
+### Sets (arrangements)
+
+Every 95 bars the band changes **how** it plays, and the performers swap seats (six permutations, shifting each lap; 36 sets ≈ 2 h 7 min before a pairing repeats). Set 1 opens on **Mariner**.
+
+| Set | Character |
+|---|---|
+| Band | Full kit, normal balance |
+| Curved Air | Runs ×2.2, lighter drums, kick on one |
+| Dub | Bass up, long space, accumulator leans in |
+| Mariner | No drums, held bass, Gadd9 ↔ E♭maj7 blocks, string-ensemble chorus, filter sweep per chord block |
+| Broken | Broken kick and bass patterns, hats ×1.5 |
+| Drone | Room up, bass low, no drums |
+
+Numbers are multipliers on existing voices and glide over ≈ 4 s; key, tempo and speed never change. **PLAY NOW** (drawer, `M`, `Shift+1–6`) switches set at the next bar.
+
+---
+
+## 9. The band
+
+Three seats, each read by whichever performer holds it:
+
+| Seat | Voices | Data → touch |
+|---|---|---|
+| **Room** | G pedal, Gadd9-family pad, wind shaker | `Mx` → level and brightness; `Ax` → wind density; phase → space |
+| **Singer** | Naive melody (additive 7-note cell, home note first), Riley runs (5-note cell, bursts) | `Ms`/phase → density and when to play the cell; `zcrZn` → which safe note; `derU` → brightness; runs fire on ONSET/PEAK |
+| **Rhythm** | Bass ostinato, kick, rim, hats | Zero crossings of the full band → **hats** (slope rank sets accent and open/closed); phase → density; kick/bass patterns by set |
+
+### Phases (per seat, every 0.25 s)
+
+```
+slope >  0.06           → ONSET
+Ms    >  0.55           → PEAK
+slope < −0.02, Ms ≥ .18 → CODA
+Ms    <  0.18           → FLOOR
+otherwise               → DRIFT
+```
+
+A candidate must hold for 6 plans (1.5 s) before it's adopted. Each phase sets multipliers (`lvl`, `dens`, `runs`, `space`) that glide 8 % per plan.
+
+### Accumulator
+
+Feedback = `0.4 + 0.33·coda + 0.12·night + set.fb + 0.1·batchNight·chainWeight − 0.35·settle`, capped at 0.85. Members in CODA/FLOOR and the night raise it, so swells pile up and dissolve. A settled batch drops it sharply (`settle` decays ×0.965 per plan).
+
+---
+
+## 10. Fusion engines A · B · C · D
+
+Chosen live in **Controls → FUNCTIONS**, saved per browser (`localStorage: elysium-mars-fn`). **MARS ⇄ CHAIN** (`P.mix`, 0–1) means something different in each:
+
+| Engine | What happens | MIX controls |
+|---|---|---|
+| **A Conductor** | All seats Mars. Chain level `L` (mean `Mx` of GAS + TXN) scales phase density ×(1 + mix·(L − 0.5)·0.9) and master brightness ×(1 + mix·(L − 0.5)·0.6) | Depth |
+| **B Duet** *(default)* | Six performers. At each set, `roleSources(k)` seats `n = round(3·mix ± jitter)` chain performers (≥ 1 if mix > 0.15, ≤ 2 if mix < 0.85) via a deterministic per-set hash; the rest are Mars | Share of seats |
+| **C Cross** | All seats Mars (sound + features), plus A's conducting. Every 4 s, with probability = mix, each quake's playhead jumps to the frame whose `Ms` quantile matches the chain level, so busy blocks send the band into the quake's peak and quiet blocks into its coda | Jump probability |
+| **D Layers** | Room and Rhythm stay Mars; the Singer seat goes to TXN; hats come from WGT zero crossings under the Mars bass and kick | On above 5 % |
+
+In every engine, when the chain holds seats or conducts: a settled batch plays a **home swell** (Gadd9 pad + G, D on the room; a high G organ note on the singer) and releases the accumulator.
+
+**Seating changes are bar-synchronous:** a change of engine or mix, or the chain becoming ready (`'join'`), sets `S.rolesDirty`; `setRoles()` re-seats at the next downbeat and logs `ELYSIUM JOINS` / `BAND RE-SEATED`.
+
+---
+
+## 11. Visuals
+
+### Terrain (from V24)
+
+- **Data:** `ELYSIUM_TERRAIN`: MarsTopo719 MOLA spherical-harmonic model (Wieczorek, SHTOOLS) on a 0.125° grid over 0–36°N, 125–170°E (288 × 360) plus a 1° global grid. Heights are above the reference ellipsoid; Elysium Mons peaks at +14.0 km.
+- **Scenes:** Rise, Plains, Caldera, Orbit (globe), with **Auto** cycling. Hillshading follows the sol clock (long shadows and blue light at dusk, starlight at night). Every scene opens in dust (after Mariner 9's 1971–72 arrival).
+- **Event mapping:** singer notes light contour rings at their own height on the volcano; the kick makes the terrain shudder; hats spark along Cerberus Fossae; Curved Air runs become dust devils; accumulator feedback lengthens glyph trails; HOME closes an ensō around the caldera.
+- **Modes:** Hybrid *(default)*, ASCII (paint-by-numbers digits 0–9, after the hand-coloured Mariner 4 image of 1965), Pixel (ordered Bayer dither).
+
+### The chain in the picture (`chain-view`)
+
+| View | Rendering |
+|---|---|
+| **Split** *(default)* | Mars above; the chain below as **bedrock strata**: one cell per block (10 per second), rows wrap like a seismograph drum, newest layer on top. Brightness = gas; ASCII digits = transactions; **mint** = not yet final, **blue** = final, **rust** = newest 12 blocks; a helicorder trace of GAS runs through each layer. The band grows from 24 % to 48 % of the screen as the chain takes seats |
+| **Weather** | Full terrain; every new block falls as a digit (speed by gas); chain voices fall as larger drops with splash rings; a settled batch raises a dust storm |
+| **Mars** | Terrain only |
+| **Chain** | Strata full screen, below the header |
+| **Drum** | One seismograph with six traces (three quakes, three channels); the three seated are lit in their seat colour; events spark at the trace's right edge |
+
+The rust **listening caret** marks the block the band is hearing (`blockAt(now)`). Chain voices rise from it as glyphs. A settled batch sweeps a blue band down the bedrock.
+
+**Event bus:** voices push `{type, t, src, …}` onto `VBUS`; each frame the vision drains events whose audio time has arrived. `src` (`'mars'`/`'chain'`) routes each event to the terrain or the chain view.
+
+**Rendering cost:** the terrain is redrawn at ≤ 30 fps, the bedrock field at ≤ 10 fps (cached offscreen), and the glyph layer every frame. Device pixel ratio is capped at 2.
+
+---
+
+## 12. User interface
+
+| Area | Contents |
+|---|---|
+| **Header** | Title · scene label · `ELYSIUM BLOCK #… · blocks/s` · **Elysium Chain ID 99901** (links to `elysium.kinetiq.xyz/stats`) · `$SEIS · CA` with copy |
+| **Nav** | PLAY/STOP · scene (Auto/Rise/Plains/Caldera/Orbit) · view (Split/Weather/Mars/Chain/Drum) · mode (Hybrid/ASCII/Pixel) · Controls · Readme · GitHub · X · `$SEIS` (Montra token page) · language |
+| **Ensō (火)** | Main play/stop button |
+| **HUD** | Sol clock and part · batch cycle and engine (once the chain is seated) · chord · variant · bar · HOME countdown · set and next-set countdown · seat → performer → phase · accumulator feedback |
+| **Drawer** | FUNCTIONS (engine, view, MIX) · Mars event list · Elysium chain feed (RPC, tape, batch, seats) · Begin/Clear · sol swing · sets with PLAY NOW · live readouts · lane visualisation with loop clocks and spectrum · sliders (Room, Singer, Rhythm, Curved Air, Filter, Speed, Scan, Lag, Space, Accumulator, Volume) · band log |
+| **README** | One combined Original + Onchain text, with Wikipedia links for InSight and Elysium Mons; `$SEIS` contract block |
+| **Keys** | `Space` play/stop · `M` Mariner now · `Shift+1–6` play set now · `H`/`A`/`P` mode |
+
+Loading is silent: no "buffering" notice is shown. Mars is already playing, and the chain appears when it joins.
+
+---
+
+## 13. Internationalisation
+
+- `data-i18n` attributes plus per-language HTML dictionaries (`ZH_HTML`, `RU_HTML`, `FR_HTML`) for markup; `tr()` / `trU()` for dynamic strings (HUD, captions, chips, log-facing labels).
+- `applyLang()` swaps markup while preserving live values inside it, then refreshes engine-owned text (FUNCTIONS, chain chips, speed map, set buttons).
+- The choice is saved in `localStorage` (`elysium-mars-lang`), with try/catch for private modes.
+- v26-2 note: the **combined README is English**. 中文 / RU / FR still show the previous two-part README until translated.
+
+---
+
+## 14. Compatibility and audio start
+
+**Targets:** iOS/iPadOS Safari 14.1+, Android Chrome 84+, desktop Chrome / Edge / Firefox / Safari on Windows, macOS and Linux. The baseline is set by the `??` operator and flexbox `gap`; the chain code adds only `fetch` + `AbortController` (older baseline).
+
+### iPhone / WebKit start (from V22, unchanged)
+
+1. Inside the tap, **synchronously**: set `navigator.audioSession.type = 'playback'` where supported (iOS 17+, plays with the silent switch on) → create `AudioContext` (`webkitAudioContext` fallback, `latencyHint: 'playback'`) → `ctx.resume()` → play a 1-frame silent buffer (unlock).
+2. Play buffers are built by **synchronous cubic resampling in JS** (no `OfflineAudioContext`, no `await` before `resume()`), which keeps WebKit's user-activation rule satisfied.
+3. Resume is awaited with a 4 s timeout; Begin can never stay locked.
+4. Interruptions (lock screen, app switch, call) set the context to `suspended`/`interrupted` → the HUD shows **TAP TO RESUME AUDIO**; resume runs on `pointerup`/`touchend`, `visibilitychange` and `pageshow` (back/forward cache).
+
+### Other safeguards
+
+DPR capped at 2 · `localStorage` wrapped in try/catch · clipboard fallback (`navigator.clipboard` → `execCommand('copy')` → prompt) · `ResizeObserver` guarded · `orientationchange` handled · no `?.`, `catch {}`, `.flat()`, private fields or other post-2020 syntax.
+
+---
+
+## 15. Network, privacy and failure modes
+
+| Item | Behaviour |
+|---|---|
+| Requests | About 2–3 JSON-RPC requests per second while open (live poll + finality every 8 s); slower in a hidden tab |
+| Privacy | Reads public block headers only. No wallet, no keys, no signing, no cookies, no analytics |
+| Offline Mars | The marsquakes and the terrain are bundled; the instrument plays fully without network |
+| RPC down / blocked | HUD and header show *chain unreachable · retrying*; boot retries with back-off (≤ 15 s); **Mars keeps playing** |
+| CORS | The page depends on the public RPC allowing browser requests from its origin. Opened as `file://` (origin `null`), the RPC may refuse; Mars still plays |
+| Gaps | Held at the last value and logged (`feed gap · N blocks held`) |
+| No finality tag | 15-minute wall-clock batch cycle stands in |
+
+---
+
+## 16. Performance
+
+| Task | Cost (desktop, measured) | Notes |
+|---|---|---|
+| Mars REASON + buffers | Once at load / first press | Synchronous by design (V22) |
+| Chain rebuild | ≈ 24 ms every 2 s with a full 10-min tape | Re-analysis plus 7 fresh AudioBuffers (~1 MB). Expect ~100 ms on older phones; the 150 ms scheduling look-ahead covers it |
+| Scheduler | 25 ms tick, 150 ms look-ahead | Backlog is skipped after stalls |
+| Bedrock field | ≤ 10 fps, offscreen cache, glyph atlas | Redrawn only on new blocks, finality, mode or layout change |
+
+If a slow phone crackles once the chain joins, the rebuild is the first place to look: raise `REBUILD_S` or shorten `WINDOW_BLOCKS`.
+
+---
+
+## 17. Public JavaScript API
+
+`window.ElysiumMars` exposes the running instrument for scripting and debugging:
+
+```js
+ElysiumMars.begin();              // start (call from a user gesture)
+ElysiumMars.stop();
+ElysiumMars.setEngine('C');       // 'A' | 'B' | 'C' | 'D'
+ElysiumMars.setView('drum');      // 'split' | 'weather' | 'mars' | 'chain' | 'drum'
+ElysiumMars.params.mix = 0.8;     // live parameters (sliders write here)
+ElysiumMars.events;               // Map of Mars performers
+ElysiumMars.chainPerformers;      // Map: GAS / TXN / WGT
+ElysiumMars.roles;                // { room, singer, rhythm } → current performers
+ElysiumMars.chain;                // feed state: head, first, last, rate, finalized, batches, status
+ElysiumMars.state;                // engine state: step, set, phases, accumulator …
+ElysiumMars.functions;            // { engine, view }
+ElysiumMars.loadArrayBuffers([…]);// load other MiniSEED data programmatically
+```
+
+---
+
+## 18. Configuration reference
+
+| Constant | Value | Where | Meaning |
+|---|---|---|---|
+| `BPM` | 108 | engine | Tempo |
+| `CHORD_BARS` / `CELL_LEN` / `BASS_BEATS` | 5 / 7 / 4 | engine | Loop lengths from the sol numbers |
+| `HOME_BARS` / `SET_BARS` | 140 / 95 | engine | HOME and set cadence |
+| `BASE_SPEED_TARGET` | 880 | engine | Speed standard (1 Hz → A5) |
+| `HP_CUTOFF_HZ` / `FEATURE_LP_HZ` | 0.08 / 1.2 | engine | Mars conditioning |
+| `LOOKAHEAD` / `TICK_MS` | 0.15 s / 25 ms | engine | Scheduler |
+| `RPC_URL` | `https://rpc.elysium.kinetiq.xyz` | chain-feed | Data endpoint |
+| `CHAIN_ID` / `BLOCK_HZ` | 99901 / 10 | chain-feed | Network, nominal rate |
+| `WINDOW_BLOCKS` / `BACKFILL_BLOCKS` / `MIN_BLOCKS` | 6000 / 1800 / 600 | chain-feed | Tape 10 min · history 3 min · ready at 60 s |
+| `POLL_MS` / `POLL_MAX_MS` / `FINAL_MS` | 400 / 6000 / 8000 | chain-feed | Poll, back-off ceiling, finality poll |
+| `BATCH_MIN` | 15 | chain-feed | Batch cadence used by the cycle |
+| `DETREND_S` / `SMOOTH_S` / `REBUILD_S` | 20 / 0.5 / 2 | engine | Chain conditioning and refresh |
+| `P.lag` | 4 s (3–60) | slider | How far behind the head the band listens |
+| `P.mix` | 0.5 | FUNCTIONS | MARS ⇄ CHAIN |
+| `CONTRACT_ADDRESS` | `0x50d0824346A11a5C68a59DC7Cc701c3c07dA6C12` | i18n | `$SEIS` on Elysium |
+| `TOKEN_URL` | `https://montramarkets.xyz/token/0x50d0…6c12` | i18n | `$SEIS` button target |
+
+---
+
+## 19. Version history
+
+| Version | Change |
+|---|---|
+| V11 | Sets: six arrangements × role swaps |
+| V15–V16 | Mariner arrangement; PLAY NOW |
+| V19 | Sets open on Mariner |
+| V22 | WebKit/iOS audio start: synchronous resampling, unlock, interruption handling |
+| V24 · EVENT 24 | Elysium chain features: X, `$SEIS`, Chain ID, CA |
+| ELYSIUM CHAIN v1.1 | Standalone chain-only instrument: RPC feed, chain REASON, batch cycle, helicorder |
+| V25 | Chain joins the marsquake band: six performers, engines A–D, MIX, views Split / Weather / Mars / Chain / Drum, Hybrid default |
+| V26 | V24 favicon restored; `$SEIS` → Montra page for the new CA; Chain ID links to stats; README Original + Onchain; no buffering or finalized-block notices; one PLAY button; MiniSEED drop window removed |
+| **v26-2** | README rewritten as one combined text, with Wikipedia links for InSight and Elysium Mons |
+
+---
+
+## 20. Credits and data
+
+- **Concept, composition, code:** SHOOK (@ALLSH00K) · SE1STR0N1CA · seis.monster lineage · [sos.allshookup.org](https://sos.allshookup.org)
+- **Seismic data:** InSight SEIS (PDS, network XB, station ELYSE)
+- **Topography:** MOLA via the MarsTopo719 model, SHTOOLS (M. Wieczorek)
+- **Chain data:** the Elysium network by Kinetiq, public RPC
+- **Technology:** Web Audio API, Canvas 2D
+
+Released under the **MIT License**.

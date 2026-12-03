@@ -2,7 +2,7 @@
 
 > An endless band played by two seismometers: three InSight marsquakes recorded in Elysium Planitia (2019) and the live Elysium blockchain (Kinetiq · Hyperliquid L2 · Chain ID 99901). One self-contained HTML file. Web Audio API + Canvas 2D. No libraries, no build step.
 
-**Live:** https://seis.monster/mars/ · **Author:** SHOOK ([@ALLSH00K](https://x.com/ALLSH00K)) · SE1STR0N1CA / seis.monster lineage · **License:** MIT
+**Live:** https://seis.monster/mars/ · **Author:** SHOOK ([@ALLSH00K](https://x.com/ALLSH00K)) · SE1STR0N1CA · **License:** MIT
 
 ---
 

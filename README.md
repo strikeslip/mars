@@ -1,4 +1,4 @@
-# ELYSIUM MARS MUSIFICATION
+# ELYSIUM MARS [ONLY] MUSIFICATION
 
 **https://seis.monster/mars/ <br><br>
 Three prototype musification instruments built from NASA InSight marsquake data, Elysium Planitia, Mars**
